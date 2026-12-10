@@ -1,4 +1,4 @@
-"""Tahap 1: kumpulkan daftar berita dari RSS Google News."""
+import random
 import time
 from calendar import timegm
 from datetime import date, datetime, timedelta, timezone
@@ -8,10 +8,12 @@ import feedparser
 import requests
 
 import config
+from src import status
 from src.db import connect, save_article
 
-LIMIT = 100  # hasil maksimum per pencarian
+LIMIT = 100 
 WIB = timezone(timedelta(hours=7))
+COOLDOWN_MINUTES = (10, 15, 30)
 
 
 def month_windows(start, end):
@@ -22,18 +24,35 @@ def month_windows(start, end):
         current = next_month
 
 
+def wait_until_unblocked(problem):
+    blocked_since = time.monotonic()
+    print(f"\n[{status.now()}] STATUS: BERHENTI SEMENTARA - {problem}")
+    attempt = 0
+    while True:
+        minutes = COOLDOWN_MINUTES[min(attempt, len(COOLDOWN_MINUTES) - 1)]
+        attempt += 1
+        status.countdown(minutes, blocked_since)
+        ok, info = status.check()
+        waited = status.duration(time.monotonic() - blocked_since)
+        if ok:
+            print(f"[{status.now()}] STATUS: SUDAH BISA ({info}), total menunggu {waited}\n")
+            return
+        print(f"[{status.now()}] Cek ke-{attempt}: {info}, total menunggu {waited}")
+
+
 def fetch(keyword, start, stop, edition):
-    # after/before dilebarkan 1 hari, lalu difilter lagi berdasarkan tanggal WIB
     query = f'"{keyword}" after:{start - timedelta(days=1)} before:{stop + timedelta(days=1)}'
     url = "https://news.google.com/rss/search?" + urlencode({"q": query, **edition})
-    for attempt in range(1, 5):
-        response = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=config.TIMEOUT)
-        if response.status_code == 200:
-            time.sleep(config.DELAY_SECONDS)
-            return feedparser.parse(response.content).entries
-        print(f"  HTTP {response.status_code}, tunggu {attempt * 60} detik")
-        time.sleep(attempt * 60)
-    raise RuntimeError("Google News menolak request. Jalankan lagi nanti, progres tersimpan.")
+    while True:
+        try:
+            response = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=config.TIMEOUT)
+            if response.status_code == 200:
+                time.sleep(config.DELAY_SECONDS + random.uniform(0, 3))
+                return feedparser.parse(response.content).entries
+            problem = f"IP diblokir (HTTP {response.status_code})"
+        except requests.RequestException as error:
+            problem = f"koneksi bermasalah ({type(error).__name__})"
+        wait_until_unblocked(problem)
 
 
 def to_item(entry, start, stop):
@@ -55,7 +74,6 @@ def collect_window(con, keyword, start, stop, edition):
     entries = fetch(keyword, start, stop, edition)
     days = (stop - start).days
     if len(entries) >= LIMIT and days > 1:
-        # hasil mentok, pecah rentang tanggalnya jadi dua
         middle = start + timedelta(days=days // 2)
         collect_window(con, keyword, start, middle, edition)
         collect_window(con, keyword, middle, stop, edition)
@@ -66,6 +84,7 @@ def collect_window(con, keyword, start, stop, edition):
         item = to_item(entry, start, stop)
         if item:
             save_article(con, keyword, item)
+    con.commit()
 
 
 def run():

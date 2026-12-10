@@ -1,4 +1,3 @@
-"""Tahap 3: bersihkan duplikat lalu buat Excel beserta grafiknya."""
 import re
 from collections import Counter
 from pathlib import Path
@@ -46,7 +45,7 @@ def deduplicate(rows):
 
 def clean(value):
     if isinstance(value, str):
-        return ILLEGAL_CHARACTERS_RE.sub("", value)[:32767]  # batas karakter sel Excel
+        return ILLEGAL_CHARACTERS_RE.sub("", value)[:32767]
     return value
 
 
@@ -54,7 +53,7 @@ def append_row(ws, values):
     ws.append([clean(v) for v in values])
     for cell in ws[ws.max_row]:
         if isinstance(cell.value, str):
-            cell.data_type = "s"  # teks diawali "=" tidak dianggap formula
+            cell.data_type = "s"
 
 
 def style_header(ws, widths):
@@ -92,7 +91,8 @@ def chart_sheet(wb, name, title, headers, table):
         return
     chart = BarChart()
     chart.title = title
-    chart.y_axis.title = "Jumlah berita"
+    chart.title.overlay = False
+    chart.varyColors = False
     chart.x_axis.delete = False
     chart.y_axis.delete = False
     chart.width, chart.height = 24, 12
@@ -100,6 +100,11 @@ def chart_sheet(wb, name, title, headers, table):
     chart.add_data(Reference(ws, min_col=2, max_col=len(headers), min_row=1, max_row=last),
                    titles_from_data=True)
     chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=last))
+    if len(headers) == 2:
+        chart.legend = None
+    else:
+        chart.legend.position = "b"
+        chart.legend.overlay = False
     ws.add_chart(chart, "E2")
 
 

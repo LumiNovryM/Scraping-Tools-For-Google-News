@@ -1,15 +1,20 @@
 import argparse
 
 import config
-from src import collect, content, export
+from src import collect, content, export, status
 
 
 def main():
     parser = argparse.ArgumentParser(description="Scraping berita Google News")
-    parser.add_argument("step", choices=["collect", "content", "export", "all"])
+    parser.add_argument("step", choices=["collect", "content", "export", "all", "check"])
     parser.add_argument("--test", action="store_true", help="coba 1 bulan terakhir saja")
     parser.add_argument("--retry", action="store_true", help="ulangi yang gagal (content)")
     args = parser.parse_args()
+
+    if args.step == "check":
+        ok, info = status.check()
+        print(f"[{status.now()}] {'SUDAH BISA' if ok else 'BELUM BISA'}: {info}")
+        return
 
     if args.test:
         config.START_DATE = config.END_DATE.replace(day=1)

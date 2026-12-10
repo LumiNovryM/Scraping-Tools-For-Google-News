@@ -1,13 +1,32 @@
-"""Tahap 2: decode link Google News lalu ambil isi berita."""
 import time
 
+import requests
 import trafilatura
 from googlenewsdecoder import gnewsdecoder
 
 import config
+from src import status
 from src.db import connect
 
 MAX_DECODE_FAILS = 10
+COOLDOWN_MINUTES = 30
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+    "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
+}
+
+
+def extract(html):
+    return trafilatura.extract(html, include_comments=False) if html else None
+
+
+def get_text(url):
+    text = extract(trafilatura.fetch_url(url))
+    if text:
+        return text
+    response = requests.get(url, headers=HEADERS, timeout=config.TIMEOUT)
+    return extract(response.content) if response.ok else None
 
 
 def run(retry=False):
@@ -33,17 +52,17 @@ def run(retry=False):
                 )
                 con.commit()
                 if fails >= MAX_DECODE_FAILS:
-                    print("Gagal beruntun, kemungkinan kena limit. Coba lagi nanti dengan --retry")
-                    break
+                    print(f"Gagal beruntun, kemungkinan kena limit. Istirahat {COOLDOWN_MINUTES} menit")
+                    status.countdown(COOLDOWN_MINUTES, time.monotonic())
+                    fails = 0
                 time.sleep(10)
                 continue
             fails = 0
             url = result["decoded_url"]
 
         try:
-            html = trafilatura.fetch_url(url)
-            text = trafilatura.extract(html, include_comments=False) if html else None
-        except Exception as error:  # satu situs error jangan menghentikan semuanya
+            text = get_text(url)
+        except Exception as error:
             print("error:", error, end=" ")
             text = None
 
